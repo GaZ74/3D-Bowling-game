@@ -7,7 +7,9 @@ import random
 from config import (BALL_RADIUS, BALL_START_Z, BALL_SPEED_DEFAULT,
                     BALL_SPEED_MAX, BALL_SPEED_MIN, BALL_SPEED_STEP,
                     MAX_AIM_ANGLE, MAX_START_X, START_X_STEP, PIN_DECK_Z,
-                    PIN_SPACING, PIN_ROW_DEPTH, PIN_ROWS, PHYSICS_HZ, MAX_PHYSICS_STEPS)
+                    PIN_SPACING, PIN_ROW_DEPTH, PIN_ROWS, PHYSICS_HZ, MAX_PHYSICS_STEPS,
+                    NORMAL_TRAJECTORY_FRACTION, THROW_MIN_MOUSE_ACCELERATION,
+                    THROW_MAX_MOUSE_ACCELERATION)
 from physics import predict_trajectory, step_physics
 from scoring import Scorecard
 
@@ -59,6 +61,10 @@ class BowlingGame:
         self.message = "Aim with arrows, set power, then press Space"
         self.player_count = 1
         self.menu_selection = 1
+        self.debug_controls = False
+        self.control_mode = "aim"
+        self.menu_input_device = "keyboard"
+        self.input_devices = ["keyboard", "keyboard"]
         self.current_player = 0
         self.turn_number = 1
         self.scorecards = [Scorecard(), Scorecard()]
@@ -109,27 +115,90 @@ class BowlingGame:
                    or math.hypot(pin.omega_x, pin.omega_z) > 0.04
                    for pin in self.pins)
 
-    def trajectory(self):
-        return predict_trajectory(self.aim, self.power, self.start_x)
+    def trajectory(self, full=False):
+        # Keep an aiming preview at the initial zero-power state by projecting
+        # its path at minimum roll speed until the player starts building force.
+        preview_speed = max(self.power, BALL_SPEED_MIN)
+        points = predict_trajectory(self.aim, preview_speed, self.start_x)
+        if full or self.debug_controls or not points:
+            return points
+        preview_end = BALL_START_Z + (PIN_DECK_Z - BALL_START_Z) * NORMAL_TRAJECTORY_FRACTION
+        clipped = []
+        for point in points:
+            if point[2] <= preview_end:
+                clipped.append(point)
+                continue
+            if clipped:
+                previous = clipped[-1]
+                span = point[2] - previous[2]
+                fraction = 0.0 if abs(span) < 1e-9 else (preview_end - previous[2]) / span
+                clipped.append(tuple(previous[i] + (point[i] - previous[i]) * fraction
+                                     for i in range(3)))
+            break
+        return clipped or points[:1]
+
+    def enter_power_mode(self):
+        if self.phase == "aiming" and self.control_mode == "aim":
+            self.control_mode = "power"
+            self.message = "Power mode - pull back, thrust, then pause"
+
+    def return_to_aim_mode(self):
+        if self.phase == "aiming" and self.control_mode == "power":
+            self.control_mode = "aim"
+            self.power = BALL_SPEED_DEFAULT
+            self.message = "Aim mode - Q/E aim, A/D position, Space for power"
+
+    def set_gesture_power(self, mouse_acceleration):
+        acceleration = max(0.0, mouse_acceleration)
+        if acceleration < THROW_MIN_MOUSE_ACCELERATION:
+            # Let the meter rise smoothly from its zero-power start, while a
+            # released throw still requires enough acceleration to reach the
+            # physical minimum speed.
+            self.power = BALL_SPEED_MIN * acceleration / THROW_MIN_MOUSE_ACCELERATION
+            return
+        strength = min(1.0,
+                       (acceleration - THROW_MIN_MOUSE_ACCELERATION)
+                       / (THROW_MAX_MOUSE_ACCELERATION
+                          - THROW_MIN_MOUSE_ACCELERATION))
+        self.power = BALL_SPEED_MIN + strength * (BALL_SPEED_MAX - BALL_SPEED_MIN)
 
     def change_aim(self, direction: int):
-        if self.phase == "aiming":
+        if self.phase == "aiming" and self.control_mode == "aim":
             self.aim = max(-MAX_AIM_ANGLE, min(
                 MAX_AIM_ANGLE, self.aim + direction * math.radians(0.1)))
 
+    def aim_with_stick(self, horizontal_axis: float, dt: float):
+        if self.phase == "aiming" and self.control_mode == "aim":
+            # Positive stick X aims right; Q/E keyboard directions remain
+            # unchanged for players using the keyboard.
+            self.aim = max(-MAX_AIM_ANGLE, min(
+                MAX_AIM_ANGLE,
+                self.aim - horizontal_axis * math.radians(55.0) * max(dt, 0.0)))
+
+    def note_input_device(self, device: str):
+        if device not in ("keyboard", "gamepad"):
+            return
+        if self.phase == "menu":
+            self.menu_input_device = device
+        else:
+            self.input_devices[self.current_player] = device
+
     def change_power(self, direction: int):
-        if self.phase == "aiming":
+        if self.phase == "aiming" and self.control_mode == "power" and self.debug_controls:
             self.power = max(BALL_SPEED_MIN, min(BALL_SPEED_MAX,
                                self.power + direction * BALL_SPEED_STEP))
 
     def change_start_position(self, direction: int):
-        if self.phase == "aiming":
+        if self.phase == "aiming" and self.control_mode == "aim":
             self.start_x = max(-MAX_START_X, min(MAX_START_X,
                                self.start_x + direction * START_X_STEP))
             self.ball.x = self.start_x
 
     def throw(self):
         if self.phase != "aiming" or self.match_over:
+            return
+        if self.power <= 0.0:
+            self.message = "Set throw power before releasing the ball"
             return
         for pin in self.pins:
             pin.ball_contacted = False
@@ -142,11 +211,16 @@ class BowlingGame:
         self.ball = Ball(x=self.start_x, vx=math.sin(self.aim) * self.power,
                          vz=math.cos(self.aim) * self.power)
         self.phase = "rolling"
+        self.control_mode = "aim"
         self.message = "Ball in motion"
 
     def move_menu_selection(self, direction: int):
         if self.phase == "menu":
-            self.menu_selection = 2 if direction > 0 else 1
+            self.menu_selection = max(1, min(4, self.menu_selection + (1 if direction > 0 else -1)))
+
+    def toggle_debug_controls(self):
+        if self.phase == "menu" and self.menu_selection == 3:
+            self.debug_controls = not self.debug_controls
 
     def start_game(self, player_count: int):
         if player_count not in (1, 2):
@@ -155,14 +229,16 @@ class BowlingGame:
         self.menu_selection = player_count
         self.reset_frame()
         self.phase = "aiming"
+        self.control_mode = "aim"
         self.message = ("Single-player game - frame 1" if player_count == 1
                         else "Local game - Player 1, turn 1/20")
 
     def return_to_menu(self):
         self.menu_selection = self.player_count
-        self.reset_frame()
+        self.menu_input_device = self.input_devices[self.current_player]
         self.phase = "menu"
-        self.message = "Select a game mode"
+        self.control_mode = "aim"
+        self.message = "Select a game mode or restart the current game"
 
     def update(self, dt: float):
         if self.phase not in ("rolling", "result"):
@@ -257,6 +333,7 @@ class BowlingGame:
         self.start_x = 0.0
         self.power = BALL_SPEED_DEFAULT
         self.phase = "aiming"
+        self.control_mode = "aim"
         self._physics_accumulator = 0.0
 
     def reset_frame(self):
@@ -276,6 +353,7 @@ class BowlingGame:
         self.start_x = 0.0
         self.power = BALL_SPEED_DEFAULT
         self.phase = "aiming"
+        self.control_mode = "aim"
         self.message = "Game reset"
         self._physics_accumulator = 0.0
 

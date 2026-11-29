@@ -1,4 +1,28 @@
 # Changelog
+## [1.0.0] - 2026-11-30
+
+Final release following the 0.2.0 beta series.
+
+### Gameplay and interface
+
+- Reworked the title menu with a Debug Controls toggle. Normal play uses a compact upper-left HUD; debug mode retains the detailed HUD, FPS readout, full trajectory preview, and keyboard power adjustment.
+- Added a two-stage throw flow: aim with Q/E, set lateral position with A/D, press Space to enter power mode, then hold the left mouse button to pull back and thrust forward. The throw launches after the forward gesture stops; Z returns to aiming before launch.
+- Added a short trajectory preview in normal mode and retained the full lane preview in debug mode.
+- Added a visible power meter in normal mode, promoted “3D Bowling” in the title screen, and set the initial power to zero. The normal HUD and power meter use separate corner panels, leaving the center of the screen open. Extended the pull/thrust distances and use acceleration across the full forward stroke to set power, reducing sensitivity to a brief mouse flick or high DPI. The meter retains the last throw's power through the roll and result, then resets for the next roll.
+- Positioned the normal-mode power meter vertically along the left edge during power input and shortened title-menu instructions so they remain inside the menu card.
+- Locked the render viewport to 16:9 with centered letterboxing/pillarboxing on resize, enlarged the title and choice cards proportionally, and shortened the power label to keep it inside its gauge.
+- Removed the normal HUD's fixed character truncation, widened its text panel, and kept the short aiming preview visible during power input.
+- Added optional Windows XInput polling for Xbox-style controllers. Stick, D-pad, and button input controls aim, ball position, the power swing, camera, and roll progression. The menu and in-game guide switch between keyboard/mouse and gamepad controls based on input, tracked per player. (Tested on Flydigi Vader V4 Pro)
+- Moved match restart out of active play. Keyboard R and controller X restart only from the title menu; returning to the menu preserves the current match until a mode or restart option is selected.
+- Kept the camera selection shortcuts and camera cycling available alongside the new controls.
+
+### Release notes
+
+- Completed single-player and local two-player modes with frame scoring, strike/spare bonuses, second-throw pin reset, Turkey notification, and perfect-game recognition.
+- Completed the imported bowling-alley environment, lane guides, pin/ball motion, lighting and shadows, physical scoreboard, and four camera modes.
+- Set the normal render viewport to 16:9, added keyboard/mouse and XInput control guides, and kept detailed diagnostics available through Debug Controls.
+- Verified Python syntax/imports and gameplay input flows. Frame rate depends on the target PC and scene load; the in-game FPS counter is available in Debug Controls.
+
 ## [0.2.0-beta.2] - 2026-11-26
 
 Final beta update, following 0.2.0-beta.1.
