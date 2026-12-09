@@ -987,7 +987,7 @@ def _draw_hud(game, camera, fps):
         else:
             compact_score = f"SCORE {card.total_score}  |  PINS {game.standing_pins}/10  |  AIM {math.degrees(game.aim):+.1f} deg"
         if input_device == "gamepad":
-            controls = "LS FREE LOOK  |  DPAD POSITION  |  RS PULL / THRUST + AIM  |  B CANCEL"
+            controls = "LS LOOK | DPAD POS/CAMERA | RS PULL/THRUST+AIM | B CANCEL"
         else:
             controls = "MOUSE: PULL / THRUST + AIM  |  A/D POSITION"
         lines = [turn_state, compact_score, controls, game.message]
@@ -995,6 +995,13 @@ def _draw_hud(game, camera, fps):
         colors = ((0.46, 0.98, 0.86), (1.0, 0.90, 0.62),
                   (0.90, 0.95, 0.98), (0.82, 0.87, 0.90))
         row_y = [WINDOW_HEIGHT - 38 - row * 24 for row in range(4)]
+    if not game.debug_controls:
+        text_width = max(
+            sum(glutBitmapWidth(GLUT_BITMAP_HELVETICA_18, ord(char))
+                for char in line)
+            for line in lines)
+        panel_right = min(WINDOW_WIDTH - 14,
+                          max(panel_right, panel_left + text_width + 22))
     if game.debug_controls:
         panels = [(panel_left, panel_bottom, panel_right, WINDOW_HEIGHT - 14)]
     else:
