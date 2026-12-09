@@ -11,9 +11,10 @@ from camera import Camera
 from config import (CAMERA_MODES, USE_CLUB_ROOM_MODEL, WINDOW_HEIGHT,
                     WINDOW_TITLE, WINDOW_WIDTH,
                     THROW_PULLBACK_PIXELS, THROW_THRUST_PIXELS,
+                    THROW_AIM_PIXELS,
                     THROW_MIN_MOUSE_ACCELERATION,
                     THROW_ACCELERATION_MIN_SAMPLE_SECONDS,
-                    THROW_MOUSE_STOP_SECONDS)
+                    THROW_MOUSE_STOP_SECONDS, THROW_GAMEPAD_STOP_SECONDS)
 from game import BowlingGame
 from gamepad import XInputGamepad
 from renderer import (BULB_LIGHT_POSITIONS, GRAFFITI_LIGHT_POSITIONS,
@@ -42,6 +43,7 @@ drag_origin = None
 dragging_look = False
 gesture = None
 gamepad_swings = {}
+gamepad_swing_cancelled = set()
 pad_previous_buttons = {}
 pad_menu_repeat_at = 0.0
 
@@ -69,14 +71,14 @@ def update(_value=0):
     _poll_gamepads(now, dt)
     if (gesture and gesture["stage"] == "thrust"
             and gesture["valid"] and now - gesture["last_motion"] >= THROW_MOUSE_STOP_SECONDS
-            and game.phase == "aiming" and game.control_mode == "power"):
+            and game.phase == "aiming" and game.control_mode == "aim"):
         game.set_gesture_power(gesture["peak_acceleration"])
         game.throw()
         gesture = None
-    if game.phase == "aiming" and game.control_mode == "power":
+    if game.phase == "aiming" and game.control_mode == "aim":
         for pad_index, swing in tuple(gamepad_swings.items()):
             if (swing["valid"]
-                    and now - swing["last_motion"] >= THROW_MOUSE_STOP_SECONDS):
+                    and now - swing["last_motion"] >= THROW_GAMEPAD_STOP_SECONDS):
                 game.set_gesture_power(swing["peak_acceleration"])
                 game.throw()
                 gamepad_swings.clear()
@@ -95,9 +97,16 @@ def special_key(key, _x, _y):
         elif key == GLUT_KEY_DOWN:
             game.move_menu_selection(1)
         return
-    if game.debug_controls and game.control_mode == "power" and key == GLUT_KEY_UP:
+    if game.phase != "aiming" or not game.debug_controls:
+        return
+    # Positive aim steers toward screen-left in this camera orientation.
+    if key == GLUT_KEY_LEFT:
+        game.change_aim(1)
+    elif key == GLUT_KEY_RIGHT:
+        game.change_aim(-1)
+    elif game.control_mode == "power" and key == GLUT_KEY_UP:
         game.change_power(1)
-    elif game.debug_controls and game.control_mode == "power" and key == GLUT_KEY_DOWN:
+    elif game.control_mode == "power" and key == GLUT_KEY_DOWN:
         game.change_power(-1)
 
 
@@ -105,15 +114,21 @@ def keyboard(key, _x, _y):
     global gesture
     game.note_input_device("keyboard")
     key = key.decode("utf-8").lower()
+    if game.phase == "how_to_play":
+        if key in ("\r", "\n", " ", "\x1b"):
+            game.dismiss_how_to_play()
+        return
     if game.phase == "menu":
         if key in ("\r", "\n"):
-            if game.menu_selection == 3:
-                game.toggle_debug_controls()
+            if game.menu_selection == 1:
+                game.open_how_to_play()
             elif game.menu_selection == 4:
+                game.toggle_debug_controls()
+            elif game.menu_selection == 5:
                 game.start_game(game.player_count)
                 game.note_input_device("keyboard")
             else:
-                game.start_game(game.menu_selection)
+                game.start_game(game.menu_selection - 1)
                 game.note_input_device("keyboard")
         elif key == "1":
             game.start_game(1)
@@ -130,9 +145,13 @@ def keyboard(key, _x, _y):
     if key == "\x1b":
         gesture = None
         gamepad_swings.clear()
+        gamepad_swing_cancelled.clear()
         game.return_to_menu()
         return
-    if key == " " and game.phase == "aiming" and game.control_mode == "aim":
+    if (key == " " and game.phase == "aiming" and game.control_mode == "aim"
+            and game.debug_controls):
+        gesture = None
+        gamepad_swings.clear()
         game.enter_power_mode()
     elif key == "z" and game.phase == "aiming" and game.control_mode == "power":
         gesture = None
@@ -144,10 +163,6 @@ def keyboard(key, _x, _y):
         game.throw()
     elif key == " " and game.phase == "result":
         game.next_roll()
-    elif key == "q" and game.phase == "aiming":
-        game.change_aim(1)
-    elif key == "e" and game.phase == "aiming":
-        game.change_aim(-1)
     elif key == "c":
         camera.cycle_mode()
     elif key in ("1", "2", "3", "4"):
@@ -171,13 +186,14 @@ def mouse(button, state, x, y):
         camera.end_look()
         drag_origin = None
     elif (button == GLUT_LEFT_BUTTON and state == GLUT_DOWN
-          and game.phase == "aiming" and game.control_mode == "power"):
+          and game.phase == "aiming" and game.control_mode == "aim"):
         dragging_look = False
         camera.end_look()
         now = time.perf_counter()
-        gesture = {"stage": "pull", "start_y": y, "pull_y": y,
+        gesture = {"stage": "pull", "start_x": x, "start_y": y, "pull_y": y,
                    "last_y": y, "last_motion": now, "peak_acceleration": 0.0,
-                   "thrust_start_y": None, "thrust_started": None,
+                   "thrust_start_x": None, "thrust_start_y": None,
+                   "thrust_started": None, "base_aim": game.aim,
                    "valid": False}
     elif button == GLUT_LEFT_BUTTON and state == GLUT_UP:
         if gesture and not gesture["valid"]:
@@ -194,7 +210,8 @@ def mouse_motion(x, y):
         camera.look(dx, dy)
         drag_origin = (x, y)
         return
-    if gesture is None or game.phase != "aiming" or game.control_mode != "power":
+    if (gesture is None or game.phase != "aiming"
+            or game.control_mode != "aim"):
         return
     game.note_input_device("keyboard")
     now = time.perf_counter()
@@ -206,10 +223,13 @@ def mouse_motion(x, y):
     else:
         thrust_distance = gesture["pull_y"] - y
         if thrust_distance > 0 and gesture["thrust_started"] is None:
+            gesture["thrust_start_x"] = x
             gesture["thrust_start_y"] = gesture["pull_y"]
             gesture["thrust_started"] = now
         if gesture["thrust_started"] is not None:
             thrust_distance = gesture["thrust_start_y"] - y
+            game.set_gesture_aim(
+                gesture["base_aim"], x - gesture["thrust_start_x"])
             # Estimate acceleration from displacement across the complete
             # forward stroke. A minimum time window avoids event-rate spikes.
             duration = max(now - gesture["thrust_started"],
@@ -235,7 +255,7 @@ def _poll_gamepads(now, dt):
         buttons = pad["buttons"]
         pressed = buttons & ~pad_previous_buttons.get(index, 0)
         left_x, left_y = pad["left_x"], pad["left_y"]
-        right_y = pad["right_y"]
+        right_x, right_y = pad["right_x"], pad["right_y"]
         active = (buttons != 0 or abs(left_x) > 0.05 or abs(left_y) > 0.05
                   or abs(pad["right_x"]) > 0.05 or abs(right_y) > 0.05)
         active = active or pad["left_trigger"] > 0.15 or pad["right_trigger"] > 0.15
@@ -249,21 +269,27 @@ def _poll_gamepads(now, dt):
                 game.move_menu_selection(-1 if navigate_up else 1)
                 pad_menu_repeat_at = now + 0.22
             if pressed & XINPUT_A:
-                if game.menu_selection == 3:
-                    game.toggle_debug_controls()
+                if game.menu_selection == 1:
+                    game.open_how_to_play()
                 elif game.menu_selection == 4:
+                    game.toggle_debug_controls()
+                elif game.menu_selection == 5:
                     game.start_game(game.player_count)
                     game.note_input_device("gamepad")
                 else:
-                    game.start_game(game.menu_selection)
+                    game.start_game(game.menu_selection - 1)
                     game.note_input_device("gamepad")
             if pressed & XINPUT_X:
                 game.start_game(game.player_count)
                 game.note_input_device("gamepad")
             continue
 
-        if abs(left_x) > 0.01:
-            game.aim_with_stick(left_x, dt)
+        if game.phase == "how_to_play":
+            if pressed & (XINPUT_A | XINPUT_B | XINPUT_START):
+                game.dismiss_how_to_play()
+            continue
+
+        camera.look_with_stick(left_x, left_y, dt)
         if pressed & XINPUT_DPAD_LEFT:
             game.change_start_position(1)
         elif pressed & XINPUT_DPAD_RIGHT:
@@ -277,22 +303,27 @@ def _poll_gamepads(now, dt):
         if pressed & (XINPUT_START | XINPUT_BACK):
             game.return_to_menu()
             gamepad_swings.clear()
+            gamepad_swing_cancelled.clear()
         if pressed & XINPUT_A:
-            if game.phase == "aiming" and game.control_mode == "aim":
-                game.enter_power_mode()
-            elif game.phase == "result":
+            if game.phase == "result":
                 game.next_roll()
                 gamepad_swings.clear()
         if pressed & XINPUT_B:
-            if game.phase == "aiming" and game.control_mode == "power":
-                game.return_to_aim_mode()
+            if game.phase == "aiming":
                 gamepad_swings.clear()
+                gamepad_swing_cancelled.add(index)
+                if game.control_mode == "power":
+                    game.return_to_aim_mode()
 
-        if game.phase != "aiming" or game.control_mode != "power":
+        if game.phase != "aiming" or game.control_mode != "aim":
             gamepad_swings.pop(index, None)
+        elif index in gamepad_swing_cancelled:
+            gamepad_swings.pop(index, None)
+            if right_y > -0.35:
+                gamepad_swing_cancelled.discard(index)
         else:
             updated_swing = _update_gamepad_swing(
-                gamepad_swings.get(index), right_y, now, index)
+                gamepad_swings.get(index), right_x, right_y, now, index)
             if updated_swing is None:
                 gamepad_swings.pop(index, None)
             else:
@@ -300,25 +331,33 @@ def _poll_gamepads(now, dt):
     pad_previous_buttons = current_buttons
 
 
-def _update_gamepad_swing(swing, right_y, now, pad_index):
-    """Estimate a bowling swing from right-stick pullback and forward thrust."""
+def _update_gamepad_swing(swing, right_x, right_y, now, pad_index):
+    """Read pull, thrust, sideways aim, and force from the right stick."""
     if swing is None or swing["pad_index"] != pad_index:
         if right_y <= -0.55:
             return {"pad_index": pad_index, "stage": "pull", "lowest": right_y,
                     "thrust_started": None, "last_axis": right_y,
+                    "last_x": right_x, "thrust_start_x": 0.0,
+                    "base_aim": game.aim,
                     "last_motion": now, "peak_acceleration": 0.0,
                     "valid": False}
         return None
 
-    if abs(right_y - swing["last_axis"]) > 0.012:
+    if (abs(right_y - swing["last_axis"]) > 0.012
+            or abs(right_x - swing["last_x"]) > 0.012):
         swing["last_motion"] = now
     if swing["stage"] == "pull":
         swing["lowest"] = min(swing["lowest"], right_y)
         if right_y > swing["lowest"] + 0.06:
             swing["stage"] = "thrust"
             swing["thrust_started"] = now
+            swing["thrust_start_x"] = right_x
+            swing["base_aim"] = game.aim
     if swing["stage"] == "thrust":
         axis_travel = max(0.0, right_y - swing["lowest"])
+        game.set_gesture_aim(
+            swing["base_aim"],
+            (right_x - swing["thrust_start_x"]) * THROW_AIM_PIXELS)
         equivalent_pixels = axis_travel * (THROW_THRUST_PIXELS * 1.5)
         duration = max(now - swing["thrust_started"],
                        THROW_ACCELERATION_MIN_SAMPLE_SECONDS)
@@ -329,6 +368,7 @@ def _update_gamepad_swing(swing, right_y, now, pad_index):
             swing["valid"] = True
         game.set_gesture_power(swing["peak_acceleration"])
     swing["last_axis"] = right_y
+    swing["last_x"] = right_x
     return swing
 
 

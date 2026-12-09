@@ -25,15 +25,16 @@ py -m venv .venv
 & .\.venv\Scripts\python.exe .\main.py
 ```
 
+The How to Play guide appears at startup and is also the first selectable item in the title menu.
+
 ## Controls
 
-- Title menu: Up/Down to select, Enter to start or toggle Debug Controls; `1` and `2` quick-start a game mode. Choose **Restart Current Game** or press `R` on the title menu to begin a fresh match in the current mode. `R` does nothing during play.
-- Normal aiming: Q/E aim in 0.1-degree steps; A/D move the ball sideways; Space enters power mode. The compact HUD stays at the upper-left; a vertical power meter appears on the left during power mode.
-- Normal throw: hold the left mouse button, pull the mouse back at least 120 pixels, thrust it forward at least 150 pixels, then pause to throw. Force is based on the acceleration of the full forward stroke (cursor pixels per second squared), not DPI or one short mouse event. Power starts at zero and builds gradually; the vertical meter stays visible during the roll and result so you can see the force used, then resets for the next roll. Press Z before the throw to return to aiming.
+- Title menu: Up/Down to select, Enter to confirm or toggle Debug Controls; `1` and `2` quick-start a game mode. Choose **Restart Current Game** or press `R` on the title menu to begin a fresh match in the current mode. `R` does nothing during play.
+- Normal aiming and throw: A/D move the ball sideways before the shot. Hold the left mouse button, pull the cursor down at least 120 pixels, then thrust it up at least 150 pixels. Move left or right during the forward thrust to aim; 220 pixels of horizontal travel reaches the configured maximum angle. Pause briefly after the thrust to release the ball. Force is based on forward mouse acceleration, not DPI or one short mouse event. The vertical meter shows the force used through the roll and result. There are no keyboard aim keys.
 - Debug Controls (toggle in the title menu): full-length trajectory preview, FPS and verbose HUD, and Up/Down keyboard power adjustment. Enter throws using the selected debug power while in power mode.
-- Xbox-style XInput controller (Windows): D-pad or left stick selects in the title menu; A confirms and X restarts the current mode from the menu. In play, left stick aims, D-pad left/right moves the ball left/right, A enters power mode or continues, and B returns to aiming. Pull the right stick down, thrust it up, and pause to throw. Y cycles cameras; Start/Back opens the title menu without resetting the match. The HUD guide switches to the active player's most recently used device; keyboard and mouse input switches it back. Controller support was confirmed with a Flydigi Vader V4 Pro. XInput uses Windows system libraries; no additional pip package is required.
+- Xbox-style XInput controller (Windows): D-pad or left stick selects in the title menu; A confirms and X restarts the current mode from the menu. In play, the left stick free-looks in follow-camera mode, D-pad left/right moves the ball, and D-pad up/down cycles cameras. The right stick starts a swing directly: pull it down, then thrust it up and sideways to aim. After the thrust, you have about 0.65 seconds without right-stick movement to settle your aim before release; further right-stick movement restarts this delay. Press B to cancel; A continues after the pins settle. Y also cycles cameras; Start/Back opens the title menu without resetting the match. The HUD guide switches to the active player's most recently used device; keyboard and mouse input switches it back. Controller support was confirmed with a Flydigi Vader V4 Pro. XInput uses Windows system libraries; no additional pip package is required.
 - Right-click and drag: look around from the follow camera; release to recenter.
-- Space: enter power mode while aiming, or continue after the pins settle.
+- Space: optional keyboard power mode while aiming, or continue after the pins settle. Mouse players can throw directly from aiming without pressing Space.
 - C: cycle follow, fixed, result, and scoreboard camera modes.
 - 1-4 during play: select follow, fixed, result, or scoreboard camera directly.
 - Esc: open the title menu without resetting the match. Choose a mode or **Restart Current Game** to begin another match.

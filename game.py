@@ -6,10 +6,11 @@ import random
 
 from config import (BALL_RADIUS, BALL_START_Z, BALL_SPEED_DEFAULT,
                     BALL_SPEED_MAX, BALL_SPEED_MIN, BALL_SPEED_STEP,
-                    MAX_AIM_ANGLE, MAX_START_X, START_X_STEP, PIN_DECK_Z,
+                    DEBUG_AIM_STEP_DEGREES, MAX_AIM_ANGLE, MAX_START_X,
+                    START_X_STEP, PIN_DECK_Z,
                     PIN_SPACING, PIN_ROW_DEPTH, PIN_ROWS, PHYSICS_HZ, MAX_PHYSICS_STEPS,
                     NORMAL_TRAJECTORY_FRACTION, THROW_MIN_MOUSE_ACCELERATION,
-                    THROW_MAX_MOUSE_ACCELERATION)
+                     THROW_MAX_MOUSE_ACCELERATION, THROW_AIM_PIXELS)
 from physics import predict_trajectory, step_physics
 from scoring import Scorecard
 
@@ -56,9 +57,9 @@ class BowlingGame:
         self.power = BALL_SPEED_DEFAULT
         self.ball = Ball()
         self.pins = self._make_pins()
-        self.phase = "menu"  # menu, aiming, rolling, result
+        self.phase = "how_to_play"  # how_to_play, menu, aiming, rolling, result
         self.rolls_this_frame = 0
-        self.message = "Aim with arrows, set power, then press Space"
+        self.message = "Pull back, thrust forward, then pause to throw"
         self.player_count = 1
         self.menu_selection = 1
         self.debug_controls = False
@@ -140,13 +141,13 @@ class BowlingGame:
     def enter_power_mode(self):
         if self.phase == "aiming" and self.control_mode == "aim":
             self.control_mode = "power"
-            self.message = "Power mode - pull back, thrust, then pause"
+            self.message = "DEBUG POWER: LEFT/RIGHT aim, UP/DOWN power, ENTER throw, Z return"
 
     def return_to_aim_mode(self):
         if self.phase == "aiming" and self.control_mode == "power":
             self.control_mode = "aim"
             self.power = BALL_SPEED_DEFAULT
-            self.message = "Aim mode - Q/E aim, A/D position, Space for power"
+            self.message = "Mouse: pull back, thrust to aim and throw; A/D positions the ball"
 
     def set_gesture_power(self, mouse_acceleration):
         acceleration = max(0.0, mouse_acceleration)
@@ -162,23 +163,26 @@ class BowlingGame:
                           - THROW_MIN_MOUSE_ACCELERATION))
         self.power = BALL_SPEED_MIN + strength * (BALL_SPEED_MAX - BALL_SPEED_MIN)
 
-    def change_aim(self, direction: int):
-        if self.phase == "aiming" and self.control_mode == "aim":
-            self.aim = max(-MAX_AIM_ANGLE, min(
-                MAX_AIM_ANGLE, self.aim + direction * math.radians(0.1)))
+    def set_gesture_aim(self, base_aim: float, horizontal_offset: float):
+        """Map mouse travel during the forward stroke to the throw direction."""
+        if self.phase != "aiming":
+            return
+        # Looking down +Z makes world +X appear on the left side of the screen,
+        # so mouse motion to the right must steer toward world -X.
+        angle_offset = (horizontal_offset / THROW_AIM_PIXELS) * MAX_AIM_ANGLE
+        self.aim = max(-MAX_AIM_ANGLE, min(MAX_AIM_ANGLE, base_aim - angle_offset))
 
-    def aim_with_stick(self, horizontal_axis: float, dt: float):
-        if self.phase == "aiming" and self.control_mode == "aim":
-            # Positive stick X aims right; Q/E keyboard directions remain
-            # unchanged for players using the keyboard.
+    def change_aim(self, direction: int):
+        """Adjust the aim by 0.1 degrees per debug arrow-key tap."""
+        if self.phase == "aiming" and self.debug_controls:
+            step = math.radians(DEBUG_AIM_STEP_DEGREES)
             self.aim = max(-MAX_AIM_ANGLE, min(
-                MAX_AIM_ANGLE,
-                self.aim - horizontal_axis * math.radians(55.0) * max(dt, 0.0)))
+                MAX_AIM_ANGLE, self.aim + direction * step))
 
     def note_input_device(self, device: str):
         if device not in ("keyboard", "gamepad"):
             return
-        if self.phase == "menu":
+        if self.phase in ("menu", "how_to_play"):
             self.menu_input_device = device
         else:
             self.input_devices[self.current_player] = device
@@ -216,25 +220,33 @@ class BowlingGame:
 
     def move_menu_selection(self, direction: int):
         if self.phase == "menu":
-            self.menu_selection = max(1, min(4, self.menu_selection + (1 if direction > 0 else -1)))
+            self.menu_selection = max(1, min(5, self.menu_selection + (1 if direction > 0 else -1)))
+
+    def open_how_to_play(self):
+        if self.phase == "menu":
+            self.phase = "how_to_play"
+
+    def dismiss_how_to_play(self):
+        if self.phase == "how_to_play":
+            self.phase = "menu"
+            self.menu_selection = 1
 
     def toggle_debug_controls(self):
-        if self.phase == "menu" and self.menu_selection == 3:
+        if self.phase == "menu" and self.menu_selection == 4:
             self.debug_controls = not self.debug_controls
 
     def start_game(self, player_count: int):
         if player_count not in (1, 2):
             return
         self.player_count = player_count
-        self.menu_selection = player_count
+        self.menu_selection = player_count + 1
         self.reset_frame()
         self.phase = "aiming"
         self.control_mode = "aim"
-        self.message = ("Single-player game - frame 1" if player_count == 1
-                        else "Local game - Player 1, turn 1/20")
+        self.message = "Left mouse: pull back, thrust to aim, pause to throw"
 
     def return_to_menu(self):
-        self.menu_selection = self.player_count
+        self.menu_selection = self.player_count + 1
         self.menu_input_device = self.input_devices[self.current_player]
         self.phase = "menu"
         self.control_mode = "aim"
@@ -287,10 +299,6 @@ class BowlingGame:
                         else:
                             self.score_notification = f"{player_label} FINAL {card.total_score}"
                             self.message = f"Game complete - {player_label}: {card.total_score}"
-        if (self.phase == "result" and not self.pins_moving
-                and "press Space" not in self.message):
-            self.message += " - press Space for next roll"
-
     def next_roll(self):
         if self.phase != "result":
             return
@@ -356,5 +364,3 @@ class BowlingGame:
         self.control_mode = "aim"
         self.message = "Game reset"
         self._physics_accumulator = 0.0
-
-

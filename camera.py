@@ -47,6 +47,19 @@ class Camera:
         self.look_yaw = max(-1.35, min(1.35, self.look_yaw + dx * 0.003))
         self.look_pitch = max(-0.55, min(0.55, self.look_pitch - dy * 0.003))
 
+    def look_with_stick(self, horizontal_axis: float, vertical_axis: float, dt: float):
+        """Use the left stick for free look in the follow-camera mode."""
+        if self.mode != "follow":
+            return
+        if abs(horizontal_axis) > 0.06 or abs(vertical_axis) > 0.06:
+            self.look_dragging = True
+            self.look_yaw = max(-1.35, min(
+                1.35, self.look_yaw + horizontal_axis * 1.8 * max(dt, 0.0)))
+            self.look_pitch = max(-0.55, min(
+                0.55, self.look_pitch - vertical_axis * 1.35 * max(dt, 0.0)))
+        else:
+            self.look_dragging = False
+
     def update(self, ball, dt: float):
         if self.mode == "fixed":
             # Lower overview covers the lane without rising above the room.

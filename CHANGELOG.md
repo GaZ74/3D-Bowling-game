@@ -1,4 +1,17 @@
 # Changelog
+
+## [Unreleased]
+
+### Changed
+
+- Mouse throwing now starts directly from aiming without requiring Space. Forward-stroke horizontal motion steers the ball while mouse acceleration sets force.
+- Added a How to Play guide that appears at launch and can be reopened from the title menu above the game modes.
+- Removed keyboard Q/E aiming and moved the “Press Space for next roll” prompt to a centered bottom-of-screen message.
+- Updated the XInput swing to start directly from aiming. Right-stick horizontal movement now steers during the thrust; the result prompt switches between Space and A based on the active input device.
+- Kept left-stick setup aiming and D-pad ball positioning, removed the extra A-to-enter-power step, and assigned B to cancel a right-stick swing.
+- Added a 0.65-second gamepad settle interval before launch; right-stick movement during the interval adjusts aim and restarts the timer. Remapped the left stick from aim to follow-camera free-look.
+- Updated the normal HUD and README control guide to match the new throw flow.
+
 ## [1.0.0] - 2026-11-30
 
 Final release following the 0.2.0 beta series.

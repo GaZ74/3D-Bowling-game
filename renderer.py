@@ -11,7 +11,7 @@ from OpenGL.GL.shaders import compileProgram, compileShader
 from OpenGL.GLUT import (glutBitmapCharacter, glutSwapBuffers,
                          glutStrokeCharacter, GLUT_BITMAP_HELVETICA_18,
                          GLUT_BITMAP_HELVETICA_12, GLUT_STROKE_ROMAN,
-                         glutStrokeWidth)
+                          glutStrokeWidth, glutBitmapWidth)
 from PIL import Image
 
 from config import (BALL_HOLDER_X, BALL_HOLDER_Z, BALL_RADIUS, BALL_START_Z,
@@ -969,11 +969,11 @@ def _draw_hud(game, camera, fps):
     input_device = game.input_devices[game.current_player]
     if game.debug_controls:
         if input_device == "gamepad":
-            control_lines = ["GAMEPAD: LS AIM  DPAD POSITION/CAMERA  A POWER/NEXT  B CANCEL",
-                             "RS PULL BACK, THRUST UP, PAUSE TO THROW  Y CAMERA  START/BACK MENU"]
+            control_lines = ["GAMEPAD: LS LOOK  DPAD POSITION/CAMERA  A NEXT  B CANCEL",
+                             "RS PULL/THRUST/AIM  | DEBUG KEYS: LEFT/RIGHT AIM, SPACE POWER, UP/DOWN, ENTER"]
         else:
-            control_lines = ["Q/E aim 0.1 deg  A/D position  SPACE power mode  UP/DOWN power (debug)",
-                             "ENTER debug throw  LEFT HOLD pull/thrust/pause  Z aim  RIGHT DRAG look  C/1-4 camera  ESC menu"]
+            control_lines = ["MOUSE thrust aims  A/D position  | DEBUG ARROWS: LEFT/RIGHT AIM",
+                             "SPACE power mode  UP/DOWN power  ENTER throw  Z return  RIGHT DRAG look  C/1-4 camera"]
         lines = ["DEBUG CONTROLS  |  " + header, score_text, game.message,
                  control_lines[0], control_lines[1]]
         panel_left, panel_right, panel_bottom = 14, WINDOW_WIDTH - 14, WINDOW_HEIGHT - 164
@@ -987,11 +987,9 @@ def _draw_hud(game, camera, fps):
         else:
             compact_score = f"SCORE {card.total_score}  |  PINS {game.standing_pins}/10  |  AIM {math.degrees(game.aim):+.1f} deg"
         if input_device == "gamepad":
-            controls = ("RS PULL BACK, THRUST UP, PAUSE  |  B AIM" if game.control_mode == "power"
-                        else "LS AIM  |  DPAD POSITION / CAMERA  |  A POWER")
+            controls = "LS FREE LOOK  |  DPAD POSITION  |  RS PULL / THRUST + AIM  |  B CANCEL"
         else:
-            controls = ("LEFT HOLD: PULL, THRUST, PAUSE  |  Z AIM  |  ESC MENU" if game.control_mode == "power"
-                        else "A/D POS  |  Q/E AIM  |  SPACE POWER  |  ESC MENU")
+            controls = "MOUSE: PULL / THRUST + AIM  |  A/D POSITION"
         lines = [turn_state, compact_score, controls, game.message]
         panel_left, panel_right, panel_bottom = 14, 620, WINDOW_HEIGHT - 126
         colors = ((0.46, 0.98, 0.86), (1.0, 0.90, 0.62),
@@ -1018,6 +1016,21 @@ def _draw_hud(game, camera, fps):
         glVertex2i(right, WINDOW_HEIGHT - 14)
         glVertex2i(left, WINDOW_HEIGHT - 14)
         glEnd()
+    if (game.phase == "result" and not game.pins_moving
+            and not game.match_over):
+        prompt = ("Press A for next roll" if input_device == "gamepad"
+                  else "Press Space for next roll")
+        prompt_width = sum(glutBitmapWidth(GLUT_BITMAP_HELVETICA_18, ord(char))
+                           for char in prompt)
+        prompt_left = (WINDOW_WIDTH - prompt_width) // 2
+        glColor3f(0.02, 0.03, 0.04)
+        glRasterPos2i(prompt_left + 1, 51)
+        for char in prompt:
+            glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(char))
+        glColor3f(0.90, 0.95, 0.98)
+        glRasterPos2i(prompt_left, 52)
+        for char in prompt:
+            glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(char))
     glDisable(GL_BLEND)
     for row, line in enumerate(lines):
         if line != _hud_text[row]:
@@ -1132,52 +1145,71 @@ def _draw_title_menu(game):
     # Framed title card and small graphic accents.
     glColor4f(0.035, 0.065, 0.09, 0.94)
     glBegin(GL_QUADS)
-    glVertex2i(center - card_half_width, 50)
-    glVertex2i(center + card_half_width, 50)
-    glVertex2i(center + card_half_width, 600)
-    glVertex2i(center - card_half_width, 600)
+    glVertex2i(center - card_half_width, 35)
+    glVertex2i(center + card_half_width, 35)
+    glVertex2i(center + card_half_width, 665)
+    glVertex2i(center - card_half_width, 665)
     glEnd()
     glColor3f(0.18, 0.82, 0.72)
     glBegin(GL_QUADS)
-    glVertex2i(center - card_half_width, 596)
-    glVertex2i(center + card_half_width, 596)
-    glVertex2i(center + card_half_width, 600)
-    glVertex2i(center - card_half_width, 600)
+    glVertex2i(center - card_half_width, 661)
+    glVertex2i(center + card_half_width, 661)
+    glVertex2i(center + card_half_width, 665)
+    glVertex2i(center - card_half_width, 665)
     glEnd()
-    text_at("3D BOWLING", center - 58, 548, (1.0, 0.91, 0.63))
-    text_at("NIGHT LANES", center - 39, 525, (0.45, 0.98, 0.86), GLUT_BITMAP_HELVETICA_12)
-    text_at("CHOOSE YOUR GAME", center - 91, 475, (0.89, 0.94, 0.97))
-    choices = ((1, "1   SINGLE PLAYER", "One scorecard  |  10 frames"),
-               (2, "2   LOCAL PLAYERS", "Two scorecards  |  20 alternating turns"),
-               (3, f"3   DEBUG CONTROLS: {'ON' if game.debug_controls else 'OFF'}",
-                "Full trajectory and keyboard power adjustment"),
-               (4, "4   RESTART CURRENT GAME",
-                "Start a fresh match in the current mode"))
-    for index, (players, label, description) in enumerate(choices):
-        y = 390 - index * 68
-        selected = game.menu_selection == players
-        if selected:
-            glColor4f(0.10, 0.27, 0.32, 0.98)
-            glBegin(GL_QUADS)
-            glVertex2i(center - choice_half_width, y - 22)
-            glVertex2i(center + choice_half_width, y - 22)
-            glVertex2i(center + choice_half_width, y + 39)
-            glVertex2i(center - choice_half_width, y + 39)
-            glEnd()
-        color = (1.0, 0.87, 0.43) if selected else (0.86, 0.90, 0.94)
-        desc_color = (0.68, 0.88, 0.86) if selected else (0.62, 0.70, 0.76)
-        text_at((">  " if selected else "   ") + label, center - 145, y + 12, color)
-        text_at(description, center - 135, y - 9, desc_color)
-    if game.menu_input_device == "gamepad":
-        text_at("D-PAD / LEFT STICK SELECT    A CONFIRM", center - 151, 105,
-                (0.84, 0.90, 0.94))
-        text_at("X RESTARTS CURRENT MODE", center - 78, 78,
-                (0.62, 0.72, 0.79), GLUT_BITMAP_HELVETICA_12)
+    text_at("3D BOWLING", center - 58, 612, (1.0, 0.91, 0.63))
+    text_at("NIGHT LANES", center - 39, 589, (0.45, 0.98, 0.86), GLUT_BITMAP_HELVETICA_12)
+
+    if game.phase == "how_to_play":
+        text_at("HOW TO PLAY", center - 62, 536, (0.89, 0.94, 0.97))
+        guide = (
+            ("POSITION  A/D moves the ball left or right before the shot.", 472),
+            ("PULL BACK  Hold the left mouse button and pull the cursor down.", 425),
+            ("THRUST + AIM  Move up and left/right during the forward stroke.", 378),
+            ("POWER  A faster forward stroke gives the ball more force.", 331),
+            ("THROW  Pause briefly after the thrust; the ball releases.", 284),
+            ("No aim key is needed; sideways mouse travel steers the shot.", 237),
+            ("Gamepad: left stick free-look; D-pad positions/camera.", 190),
+            ("Right stick pulls down, thrusts up/sideways; pause to throw.", 154),
+        )
+        for line, y in guide:
+            text_at(line, center - 260, y, (0.84, 0.90, 0.94))
+        text_at("ENTER / A / ESC  BACK TO MENU", center - 123, 82,
+                (0.45, 0.98, 0.86), GLUT_BITMAP_HELVETICA_12)
     else:
-        text_at("UP / DOWN SELECT    ENTER CONFIRM", center - 140, 105,
-                (0.84, 0.90, 0.94))
-        text_at("1 / 2 QUICK START    |    R RESTART CURRENT MODE",
-                center - 155, 78, (0.62, 0.72, 0.79), GLUT_BITMAP_HELVETICA_12)
+        text_at("SELECT AN OPTION", center - 75, 536, (0.89, 0.94, 0.97))
+        choices = ((1, "1   HOW TO PLAY", "Mouse gesture, aiming, power and controls"),
+                   (2, "2   SINGLE PLAYER", "One scorecard  |  10 frames"),
+                   (3, "3   LOCAL PLAYERS", "Two scorecards  |  20 alternating turns"),
+                   (4, f"4   DEBUG CONTROLS: {'ON' if game.debug_controls else 'OFF'}",
+                "Full trajectory plus keyboard aim and power"),
+                   (5, "5   RESTART CURRENT GAME",
+                "Start a fresh match in the current mode"))
+        for index, (choice_id, label, description) in enumerate(choices):
+            y = 460 - index * 74
+            selected = game.menu_selection == choice_id
+            if selected:
+                glColor4f(0.10, 0.27, 0.32, 0.98)
+                glBegin(GL_QUADS)
+                glVertex2i(center - choice_half_width, y - 22)
+                glVertex2i(center + choice_half_width, y - 22)
+                glVertex2i(center + choice_half_width, y + 39)
+                glVertex2i(center - choice_half_width, y + 39)
+                glEnd()
+            color = (1.0, 0.87, 0.43) if selected else (0.86, 0.90, 0.94)
+            desc_color = (0.68, 0.88, 0.86) if selected else (0.62, 0.70, 0.76)
+            text_at((">  " if selected else "   ") + label, center - 145, y + 12, color)
+            text_at(description, center - 135, y - 9, desc_color)
+        if game.menu_input_device == "gamepad":
+            text_at("D-PAD / LEFT STICK SELECT    A CONFIRM", center - 151, 92,
+                    (0.84, 0.90, 0.94))
+            text_at("X RESTARTS CURRENT MODE", center - 78, 66,
+                    (0.62, 0.72, 0.79), GLUT_BITMAP_HELVETICA_12)
+        else:
+            text_at("UP / DOWN SELECT    ENTER CONFIRM", center - 140, 92,
+                    (0.84, 0.90, 0.94))
+            text_at("1 / 2 QUICK START    |    R RESTART CURRENT MODE",
+                    center - 155, 66, (0.62, 0.72, 0.79), GLUT_BITMAP_HELVETICA_12)
     glEnable(GL_DEPTH_TEST)
     glEnable(GL_LIGHTING)
     glPopMatrix()
@@ -1201,7 +1233,7 @@ def draw_scene(game, camera, ball_model, pin_model, room_model=None):
     _draw_room(room_model)
     if room_model is None:
         _draw_alley_decorations(ball_model)
-    if game.phase == "menu":
+    if game.phase in ("menu", "how_to_play"):
         if room_model is None:
             _draw_lane()
             _draw_guide_rails()
